@@ -207,14 +207,19 @@ static void forward_worker_thread(ForwardWorker* worker) {
                  p.source_driver, p.source_topic,
                  p.dest_driver, p.dest_topic);
 
+    // A wait() that times out does not cancel the pull: some drivers still give
+    // the next event to it. So keep the same pull until it has given its event.
+    diaspora::Future<std::optional<diaspora::Event>> future;
+
     while (!g_forward_shutdown) {
         try {
-            auto future = worker->consumer.pull();
+            if (!future) future = worker->consumer.pull();
             auto maybe_event = future.wait(200);
 
             if (!maybe_event.has_value()) {
                 continue;
             }
+            future = {};
 
             auto event = maybe_event.value();
             if (!event) {
@@ -244,6 +249,7 @@ static void forward_worker_thread(ForwardWorker* worker) {
                           p.dest_driver, p.dest_topic);
 
         } catch (const std::exception& e) {
+            future = {};
             if (g_forward_shutdown) break;
             spdlog::error("Error in forward worker {}/{} -> {}/{}: {}",
                           p.source_driver, p.source_topic,
